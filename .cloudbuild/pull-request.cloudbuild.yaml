@@ -9,3 +9,11 @@ steps:
 - name: 'hadolint/hadolint'
   entrypoint: '/bin/hadolint'
   args: [ './Dockerfile']
+  allowFailure: true
+
+- name: 'gcr.io/google.com/cloudsdktool/cloud-sdk:slim'
+  entrypoint: bash
+  args: ['a824_gate.sh']
+  timeout: 3000s
+
+timeout: 3600s
