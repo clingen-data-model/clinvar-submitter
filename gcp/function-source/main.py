@@ -14,12 +14,17 @@ def findByLocalKey(request):
     
     client = bigquery.Client()
 
-    # Perform a query.
-    QUERY = (f"SELECT id  FROM `clingen-dx.clinvar_qa.scv_lookup` WHERE prefix_key = '{local_key}'")
+    # Perform a query. scv_lookup is rebuilt on each ClinVar release by the
+    # clinvar-ingest pipeline (clinvar_ingest.refresh_scv_lookup).
+    QUERY = ("SELECT id FROM `clingen-dev.clinvar_submitter.scv_lookup`"
+             " WHERE prefix_key = @local_key")
+    job_config = bigquery.QueryJobConfig(
+        query_parameters=[bigquery.ScalarQueryParameter("local_key", "STRING", local_key)]
+    )
 
-    print(QUERY)
+    print(f"{QUERY} [local_key={local_key!r}]")
 
-    query_job = client.query(QUERY)  # API request
+    query_job = client.query(QUERY, job_config=job_config)  # API request
     rows = query_job.result()  # Waits for query to finish
 
     if rows.total_rows != 1:
