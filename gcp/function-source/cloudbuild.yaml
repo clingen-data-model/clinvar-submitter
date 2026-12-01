@@ -16,6 +16,7 @@ steps:
         "--timeout=60s",
         "--memory=512MB",
         "--min-instances=1",
+        "--service-account=clinvarscv-runtime@clingen-dx.iam.gserviceaccount.com",
         "--runtime",
         "python312",
         "--entry-point",
