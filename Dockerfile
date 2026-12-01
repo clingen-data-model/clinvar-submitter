@@ -6,14 +6,15 @@ FROM clojure:openjdk-11-lein AS builder
 # the need to download new dependencies every build.
 COPY project.clj /usr/src/app/project.clj
 WORKDIR /usr/src/app
-RUN lein deps 
+RUN lein deps
 
 
 COPY . /usr/src/app
 RUN lein uberjar
 
-# Using image without lein for deployment.
-FROM openjdk:11
+# Using image without lein for deployment. openjdk:11 was removed from Docker
+# Hub; eclipse-temurin is its maintained successor, on the same Java 11.
+FROM eclipse-temurin:11-jre
 LABEL maintainer="Clingen Developers <clingendevs@broadinstitute.org>"
 
 COPY --from=builder /usr/src/app/target/uberjar/app.jar /app/app.jar

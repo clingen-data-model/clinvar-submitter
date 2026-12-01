@@ -42,13 +42,31 @@
 
 (def find-prioritized-term-memo (memoize find-prioritized-term))
 
+(defn id-token
+  "Returns a Google-signed ID token for calling the Cloud Run service at
+  audience, from the GCP metadata server. The SCV service only accepts calls
+  that carry one. Returns nil off GCP (e.g. local runs), so the call is made
+  without it."
+  [audience]
+  (try
+    (:body (client/get "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity"
+                       {:query-params {"audience" audience}
+                        :headers {"Metadata-Flavor" "Google"}
+                        :socket-timeout 2000
+                        :connection-timeout 2000}))
+    (catch Exception e
+      (log/warn (str "No ID token for " audience ": " e))
+      nil)))
+
 (defn find-scv [local-key]
-  (let [body (str "{\"local_key\": \"" local-key "\"}")]
+  (let [body (str "{\"local_key\": \"" local-key "\"}")
+        token (id-token env/scv-service-url)]
     (try
       (client/post env/scv-service-url
-                   {:body body
-                    :content-type :json
-                    :accept :json})
+                   (cond-> {:body body
+                            :content-type :json
+                            :accept :json}
+                     token (assoc :headers {"Authorization" (str "Bearer " token)})))
       (catch Exception e
         (log/error (str "Exception in find-scv: " e))))))
 

@@ -1,0 +1,71 @@
+name: Deploy
+run-name: Deploy ${{ github.ref_name }} by @${{ github.actor }}
+
+# Builds both images and rolls them out to Cloud Run in clingen-dev when a
+# v* release is published. Only this workflow, on a v* tag, can obtain Google
+# credentials (gh_oidc attribute condition in the architecture repo's
+# terraform/shared/iam). The services' configuration lives in Terraform
+# (terraform/dev/clinvar_submitter.tf); this workflow only changes their images.
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+env:
+  PROJECT_ID: clingen-dev
+  REGION: us-east1
+  REGISTRY: us-east1-docker.pkg.dev/clingen-dev/clinvar-submitter
+  TAG: ${{ github.ref_name }}
+
+jobs:
+  deploy:
+    if: startsWith(github.ref_name, 'v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: authenticate to google cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/522856288592/locations/global/workloadIdentityPools/clingen-actions-pool/providers/clingen-github-actions
+          service_account: clinvar-submitter-deployment@clingen-dev.iam.gserviceaccount.com
+
+      - name: setup gcloud sdk
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: configure docker for artifact registry
+        run: gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+
+      # clinvarscv first: clinvar-submitter calls it.
+      - name: build and push clinvarscv
+        run: |
+          docker build --platform linux/amd64 -t "${REGISTRY}/clinvarscv:${TAG}" gcp/function-source
+          docker push "${REGISTRY}/clinvarscv:${TAG}"
+
+      - name: deploy clinvarscv
+        run: |
+          gcloud run services update clinvarscv \
+            --project="${PROJECT_ID}" --region="${REGION}" \
+            --image="${REGISTRY}/clinvarscv:${TAG}"
+
+      - name: build and push clinvar-submitter
+        run: |
+          docker build --platform linux/amd64 -t "${REGISTRY}/clinvar-submitter:${TAG}" .
+          docker push "${REGISTRY}/clinvar-submitter:${TAG}"
+
+      - name: deploy clinvar-submitter
+        run: |
+          gcloud run services update clinvar-submitter \
+            --project="${PROJECT_ID}" --region="${REGION}" \
+            --image="${REGISTRY}/clinvar-submitter:${TAG}"
