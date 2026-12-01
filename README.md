@@ -65,6 +65,63 @@ $ ./combineall.sh
 This will take all files in the same directory that match the pattern dmwg*.json and
 write them to an output file called allinput.json.
 
+## SCV lookup service (ClinVarSCV)
+
+When the web service needs an interpretation's SCV accession, it POSTs `{"local_key": "<VCI interpretation UUID>"}` to `SCV_SERVICE_URL` (`find-scv` in `src/clinvar_submitter/ols.clj`). That URL is ClinVarSCV, the Cloud Function in [`gcp/function-source/`](gcp/function-source), deployed as `clinvarscv` (gen2, `us-central1`) in the `clingen-dx` production project. It looks the key up in `clingen-dx.clinvar_qa.scv_lookup` and returns the SCV accession when exactly one row's `prefix_key` matches, or a 400 otherwise.
+
+This repo does not maintain that table. Step 06 of the clinvar-ingest pipeline's dataset preparation rebuilds it from each ClinVar release; see [Step 06: the production SCV lookup table](https://github.com/clingen-data-model/clinvar-ingest#step-06-the-production-scv-lookup-table) in clinvar-ingest.
+
+```mermaid
+flowchart TB
+    subgraph DEV["clingen-dev: clinvar-ingest pipeline"]
+        SCHED["Cloud Scheduler: stored-procedures<br/>every 15 minutes"]
+        PH[("clinvar_ingest.processing_history")]
+        JOB["Cloud Run job: stored-procedures<br/>misc/bin/stored-procedures-workflow.py"]
+        REL[("release dataset clinvar_YYYY_MM_DD_vX_X_X<br/>clinical_assertion, submitter")]
+        subgraph PREP["CALL clinvar_ingest.dataset_preparation(dataset)<br/>procedures from clinvar-ingest-bq-tools"]
+            S01["01 normalize_dataset"] --> S02["02 validate_dataset"] --> S03["03 scv_summary"] --> S04["04 single_gene_variation"] --> S05["05 gc_scv_obs"] --> S06["06 refresh_scv_lookup"]
+        end
+        SCHED --> JOB
+        PH -- "releases ready for<br/>stored procedures" --> JOB
+        JOB --> PREP
+        REL -- "SCVs whose local_key<br/>starts with a UUID" --> S06
+    end
+
+    subgraph DX["clingen-dx: production"]
+        TBL[("clinvar_qa.scv_lookup<br/>prefix_key, local_key, id, current_name")]
+        FN["ClinVarSCV<br/>Cloud Function clinvarscv, gen2, us-central1<br/>entry point findByLocalKey"]
+        WEB["clinvar-submitter web service"]
+    end
+
+    S06 == "CREATE OR REPLACE TABLE<br/>whole table, every release" ==> TBL
+    WEB -- "POST local_key to SCV_SERVICE_URL" --> FN
+    FN -- "SELECT id WHERE prefix_key = local_key" --> TBL
+    FN -. "SCV accession, or 400 unless<br/>exactly one row matches" .-> WEB
+
+    classDef focus stroke-width:3px
+    class S06,TBL,FN focus
+```
+
+### Deploying and configuring ClinVarSCV
+
+The function's code and build are here: `gcp/function-source/main.py`, and `gcp/function-source/cloudbuild.yaml`, which runs `gcloud functions deploy clinvarscv --gen2 --region=us-central1 ...`.
+
+Its infrastructure is configured in the ClinGen [architecture](https://github.com/clingen-data-model/architecture) repo's Terraform. That repo is private to ClinGen members.
+
+- [`terraform/prod/main.tf`](https://github.com/clingen-data-model/architecture/blob/master/terraform/prod/main.tf)
+  - lets the `clingen-dx` Cloud Build service account deploy functions (`cloudbuild_cloudfunctions_grant`, `cloudbuild_cloudrun_admin_grant`) and act as the function's runtime service account (`cloudbuild_actas`, `cloudbuild_appspot_binding`);
+  - gives the runtime service account read access to the `clinvar_qa` dataset (`prod_compute_bigquery_viewer`) and lets it run BigQuery jobs (`prod_compute_bq_user`).
+- [`terraform/shared/iam/main.tf`](https://github.com/clingen-data-model/architecture/blob/master/terraform/shared/iam/main.tf)
+  - defines the `cloudbuildFunctionIamManager` custom role, which lets Cloud Build set the function's IAM policy, as `--allow-unauthenticated` requires;
+  - grants the `clingen-dx` Cloud Build service account `cloudfunctions.developer` (`prod_cloudbuild_cloudfunc_developer`, `prod_cloudbuild_cloudfunc_binding`).
+- [`terraform/stage/cloudbuild_triggers.tf`](https://github.com/clingen-data-model/architecture/blob/master/terraform/stage/cloudbuild_triggers.tf) defines `clinvar-scv-gcp-function-push`. On pushes to `master` that change `gcp/function-source/**`, it ran `cloudbuild.yaml` in `clingen-stage`, deploying the **stage** function. It is disabled in Terraform as of November 2026. The production trigger, `ClinVarSCVChange`, had already been disabled and has been removed from Terraform.
+
+Pushing to `master` no longer deploys ClinVarSCV. A production deploy runs `cloudbuild.yaml` with Cloud Build in `clingen-dx` by hand, for example from the repo root:
+
+```
+gcloud builds submit --project clingen-dx --config gcp/function-source/cloudbuild.yaml .
+```
+
 ## Import output to a ClinVar Submitter Form
 After generating converted clinvar submitter output take the output file (in the examples above called myoutput.csv)
 and either copy and past it or import it into the Variant Sheet of of the [ClinVarSubmissionTemplate.xlsx](ftp://ftp.ncbi.nlm.nih.gov/pub/clinvar/submission_templates/SubmissionTemplate.xlsx) file 
