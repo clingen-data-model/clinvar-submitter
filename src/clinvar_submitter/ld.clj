@@ -3,11 +3,36 @@
             [clojure.java.io :as io]
             [clojure.tools.logging.impl :as impl]
             [clojure.tools.logging :as log])
-  (:import [com.github.jsonldjava.core JsonLdProcessor JsonLdOptions]
+  (:import [com.github.jsonldjava.core JsonLdProcessor JsonLdOptions DocumentLoader
+            JsonLdError JsonLdError$Error RemoteDocument]
            [com.github.jsonldjava.utils JsonUtils]
            [java.util Map List]))
 
 (def jsonld-context "http://dataexchange.clinicalgenome.org/interpretation/json/sepio_context")
+
+;; Contexts are served from copies bundled in resources/jsonld, never fetched,
+;; so an interpretation's @context cannot make the service request a URL.
+;; Any other context fails to load, as the datamodel.clinicalgenome.org
+;; contexts of 2018 VCI interpretations already did (they return 404).
+(def bundled-contexts
+  (into {}
+        (for [scheme ["http" "https"]
+              [path resource] [["context" "jsonld/context.jsonld"]
+                               ["sepio_context" "jsonld/sepio_context.jsonld"]]]
+          [(str scheme "://dataexchange.clinicalgenome.org/interpretation/json/" path) resource])))
+
+(defn load-bundled-context [url]
+  (when-let [resource (some-> (get bundled-contexts url) io/resource)]
+    (with-open [r (io/reader resource)]
+      (JsonUtils/fromReader r))))
+
+(def bundled-document-loader
+  (proxy [DocumentLoader] []
+    (loadDocument [url]
+      (if-let [doc (load-bundled-context url)]
+        (RemoteDocument. url doc)
+        (throw (JsonLdError. JsonLdError$Error/LOADING_REMOTE_CONTEXT_FAILED
+                             (str "context is not bundled: " url)))))))
 
 (defn resolve-id
   "Return the referent of an identifier if found in symbol table
@@ -68,11 +93,11 @@
   symbols into local properties"
   [interp-rows]
   (try
-    (with-open [cxr (io/reader jsonld-context)]
-      (let [interps (json/parse-string interp-rows)
-            cx (json/parse-stream cxr)
-            opts (JsonLdOptions.)]
-        (JsonLdProcessor/flatten interps cx opts)))
+    (let [interps (json/parse-string interp-rows)
+          cx (load-bundled-context jsonld-context)
+          opts (doto (JsonLdOptions.)
+                 (.setDocumentLoader bundled-document-loader))]
+      (JsonLdProcessor/flatten interps cx opts))
     (catch Exception e
       (log/error (str "Exception in flatten-interpretation: " (.getMessage e))))))
 
