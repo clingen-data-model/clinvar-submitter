@@ -31,6 +31,7 @@ This project runs as a webserver.
 #### Environment Variables
 CLINVAR_SUBMITTER_PORT - The port to run the service on. Defaults to 3000.
 SCV_SERVICE_URL - The URL for the SCV cloud function. Must be provided. 
+SCV_SERVICE_AUDIENCE - The audience of the ID token sent to the SCV cloud function. Defaults to SCV_SERVICE_URL.
 
 
 #### Error Handling

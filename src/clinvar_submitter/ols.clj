@@ -42,13 +42,46 @@
 
 (def find-prioritized-term-memo (memoize find-prioritized-term))
 
+(def metadata-identity-url
+  "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity")
+
+;; ID tokens from the metadata server are valid for an hour.
+(def id-token-ttl-ms (* 50 60 1000))
+
+(def id-token-cache (atom nil))
+
+(defn fetch-id-token [audience]
+  (:body (client/get metadata-identity-url
+                     {:headers {"Metadata-Flavor" "Google"}
+                      :query-params {"audience" audience}
+                      :socket-timeout 2000
+                      :conn-timeout 2000})))
+
+(defn id-token
+  "Returns an ID token for audience from the metadata server, or nil when
+   there is no metadata server (running outside Google Cloud)."
+  [audience]
+  (let [now (System/currentTimeMillis)
+        {:keys [token expires]} @id-token-cache]
+    (if (and token (< now expires))
+      token
+      (try
+        (let [token (fetch-id-token audience)]
+          (reset! id-token-cache {:token token :expires (+ now id-token-ttl-ms)})
+          token)
+        (catch Exception e
+          (log/warn (str "No ID token for the SCV service, calling it without one: " e))
+          nil)))))
+
 (defn find-scv [local-key]
-  (let [body (str "{\"local_key\": \"" local-key "\"}")]
+  (let [body (json/generate-string {:local_key local-key})
+        token (id-token env/scv-service-audience)]
     (try
       (client/post env/scv-service-url
-                   {:body body
-                    :content-type :json
-                    :accept :json})
+                   (cond-> {:body body
+                            :content-type :json
+                            :accept :json}
+                     token (assoc :headers {"Authorization" (str "Bearer " token)})))
       (catch Exception e
         (log/error (str "Exception in find-scv: " e))))))
 
