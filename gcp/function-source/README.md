@@ -1,1 +1,5 @@
-This directory represents the 'clinvarscv' cloud function and related service. The way that this is built and deployed is by making a modification to any of the code files in this directory and pushing them to master. This will in turn, cause the 'clinvar-scv-gcp-function-push' cloud build trigger on the 'clingen-stage' platform to invoke the cloudbuild.yaml file to build and deply the google cloud function container.
+This directory holds ClinVarSCV, the `clinvarscv` Cloud Function that the web service calls through `SCV_SERVICE_URL` to look up an SCV accession by VCI local key.
+
+How it fits with the clinvar-ingest pipeline, which writes the `clingen-dev.clinvar_submitter.scv_lookup` table it reads, and how it is deployed and configured, are described in [SCV lookup service (ClinVarSCV)](../../README.md#scv-lookup-service-clinvarscv) in the top-level README.
+
+Pushing changes here to `master` no longer deploys the function: the Cloud Build triggers that did so are disabled or removed.
