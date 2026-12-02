@@ -39,7 +39,9 @@ def findByLocalKey(request):
     job_config = bigquery.QueryJobConfig(
         query_parameters=[bigquery.ScalarQueryParameter("local_key", "STRING", local_key)]
     )
-    rows = list(_bigquery_client().query(QUERY, job_config=job_config).result())
+    # query_and_wait runs a short query in one API call, where query() and
+    # result() take several.
+    rows = list(_bigquery_client().query_and_wait(QUERY, job_config=job_config))
     if len(rows) != 1:
         return ("no exact match found for local_key", 400)
     return rows[0]["id"]
