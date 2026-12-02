@@ -60,7 +60,6 @@ Use `combineall.sh` to combine multiple JSON interpretation files into a single 
 - **data/** - Example JSON files, ClinVar template, and Postman collections
 - **doc/** - Developer documentation and API specs
 - **gcp/** - Google Cloud Platform artifacts (BigQuery, Cloud Functions)
-- **deploy/** - Deployment configuration files
 
 ## Key Dependencies
 

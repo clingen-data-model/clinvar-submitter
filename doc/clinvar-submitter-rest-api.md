@@ -3,13 +3,9 @@
 Service to convert VCI variant submission in SEPIO JSON format into a csv format for submission to ClinVar. The clinvar-submitter service is running in Google Cloud Platform (GCP).
 
 ## 1. REST Endpoint
-  Current:
-    http://35.196.45.74/api/v1/submission
-	
-  Future:
-	  https://clinvar.clinicalgenome.org/api/v1/submission
+    http://clinvar-submitter.clinicalgenome.org/api/v1/submission
 
-Notice that the scheme currently is http: and the hostname is an IP address.  The hostname change in the near future once we have Amazon point our DNS record to our server in GCP, an we will begin using SSL/TLS once we have a reverse proxy server in place (or not) and certificates are installed.
+VCI calls this URL over plain HTTP. The same service is also reachable over HTTPS at `https://clinvar-submitter.prod.clingen.app/api/v1/submission`; HTTPS on the clinicalgenome.org name is not set up yet.
 
 ## 2. Data submission 
 The service accepts a JSON array of SEPIO VCI variant submissions:
